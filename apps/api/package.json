@@ -17,6 +17,7 @@
     "@propertyos/db": "*",
     "@propertyos/types": "*",
     "cookie-parser": "^1.4.7",
+    "express": "^4.21.2",
     "helmet": "^8.0.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
