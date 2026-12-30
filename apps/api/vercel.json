@@ -3,6 +3,7 @@
   "framework": null,
   "installCommand": "cd ../.. && npm install --include=dev",
   "buildCommand": "cd ../.. && npm run db:generate && npm --workspace=@propertyos/types run build && npm --workspace=@propertyos/db run build && npm --workspace=@propertyos/api run build",
+  "outputDirectory": "dist",
   "rewrites": [
     { "source": "/(.*)", "destination": "/api/index" }
   ]
