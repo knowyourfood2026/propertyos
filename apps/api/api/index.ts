@@ -2,17 +2,23 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import cookieParser from 'cookie-parser';
-import express, { Express, Request, Response } from 'express';
-import helmet from 'helmet';
-import { AppModule } from '../src/app.module';
+import type { Express, Request, Response } from 'express';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const express = require('express');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const cookieParser = require('cookie-parser');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const helmet = require('helmet');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { AppModule } = require('../dist/app.module');
 
 let cachedServer: Express | null = null;
 
 async function bootstrapServer(): Promise<Express> {
   if (cachedServer) return cachedServer;
 
-  const expressApp = express();
+  const expressApp: Express = express();
   const app = await NestFactory.create(AppModule, new ExpressAdapter(expressApp));
 
   const allowedOrigins = process.env.WEB_ORIGIN
@@ -43,6 +49,16 @@ async function bootstrapServer(): Promise<Express> {
 }
 
 export default async function handler(req: Request, res: Response) {
-  const server = await bootstrapServer();
-  return server(req, res);
+  try {
+    const server = await bootstrapServer();
+    return server(req, res);
+  } catch (err) {
+    console.error('Serverless bootstrap error:', err);
+    res.status(500).json({
+      error: {
+        code: 'BOOTSTRAP_ERROR',
+        message: err instanceof Error ? err.message : 'Unknown serverless error',
+      },
+    });
+  }
 }
