@@ -1,4 +1,4 @@
 {
-  "installCommand": "cd ../.. && npm install",
+  "installCommand": "cd ../.. && npm install --include=dev",
   "buildCommand": "cd ../.. && npm --workspace=@propertyos/types run build && npm --workspace=@propertyos/ui run build && npm --workspace=@propertyos/web run build"
 }

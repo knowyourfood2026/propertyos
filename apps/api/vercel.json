@@ -1,7 +1,7 @@
 {
   "version": 2,
   "framework": null,
-  "installCommand": "cd ../.. && npm install",
+  "installCommand": "cd ../.. && npm install --include=dev",
   "buildCommand": "cd ../.. && npm run db:generate && npm --workspace=@propertyos/types run build && npm --workspace=@propertyos/db run build && npm --workspace=@propertyos/api run build",
   "rewrites": [
     { "source": "/(.*)", "destination": "/api/index" }
