@@ -1,0 +1,725 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum PlanCode {
+  STARTER
+  GROWTH
+  ENTERPRISE
+}
+
+enum OrganizationStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  SUSPENDED
+}
+
+enum BillingCycle {
+  MONTHLY
+  ANNUAL
+}
+
+enum RoleCode {
+  COMPANY_ADMIN
+  PROPERTY_MANAGER
+  ACCOUNTANT
+  LEASING_AGENT
+  OWNER
+  TENANT
+  VENDOR
+}
+
+enum MembershipStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+}
+
+enum SupportGrantStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+enum PropertyType {
+  SINGLE_FAMILY
+  MULTI_FAMILY
+  CONDO
+  TOWNHOUSE
+  COMMERCIAL
+}
+
+enum UnitStatus {
+  VACANT_READY
+  VACANT_TURN
+  OCCUPIED
+  OFF_MARKET
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  FEE_PAID
+  SCREENING
+  UNDER_REVIEW
+  APPROVED
+  DENIED
+  WITHDRAWN
+}
+
+enum LeaseStatus {
+  DRAFT
+  PENDING_SIGNATURES
+  ACTIVE
+  RENEWING
+  ENDED
+  TERMINATED
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum JournalStatus {
+  DRAFT
+  POSTED
+}
+
+enum JournalSourceType {
+  RENT_CHARGE
+  PAYMENT
+  OWNER_PAYOUT
+  VENDOR_BILL
+  DEPOSIT_DISPOSITION
+  MANUAL
+  REVERSAL
+}
+
+enum PaymentIntentStatus {
+  INITIATED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  DISPUTED
+  REFUNDED
+}
+
+enum MaintenancePriority {
+  LOW
+  MEDIUM
+  HIGH
+  EMERGENCY
+}
+
+enum MaintenanceStatus {
+  NEW
+  TRIAGED
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CLOSED
+  CANCELLED
+}
+
+enum WorkOrderStatus {
+  OPEN
+  ACCEPTED
+  REJECTED
+  ESTIMATE_SUBMITTED
+  OWNER_APPROVED
+  SCHEDULED
+  WORK_DONE
+  INVOICED
+  PAID
+}
+
+enum InspectionType {
+  MOVE_IN
+  MOVE_OUT
+  ANNUAL
+  DRIVE_BY
+}
+
+// ==========================================
+// A. SAAS PLATFORM & BILLING (GLOBAL)
+// ==========================================
+
+model Plan {
+  id                 String         @id @default(uuid()) @db.Uuid
+  code               PlanCode       @unique
+  name               String
+  monthlyPriceCents  Int            @map("monthly_price_cents")
+  annualPriceCents   Int            @map("annual_price_cents")
+  maxProperties      Int?           @map("max_properties")
+  maxTeamMembers     Int?           @map("max_team_members")
+  featuresJson       Json           @map("features_json")
+  subscriptions      Subscription[]
+
+  @@map("plans")
+}
+
+model Organization {
+  id                       String              @id @default(uuid()) @db.Uuid
+  name                     String
+  slug                     String              @unique
+  customDomain             String?             @unique @map("custom_domain")
+  domainVerified           Boolean             @default(false) @map("domain_verified")
+  status                   OrganizationStatus  @default(TRIAL)
+  brandingJson             Json                @default("{}") @map("branding_json")
+  stripeCustomerId         String?             @unique @map("stripe_customer_id")
+  stripeConnectAccountId   String?             @unique @map("stripe_connect_account_id")
+  stripeConnectStatus      String?             @map("stripe_connect_status")
+  createdAt                DateTime            @default(now()) @map("created_at")
+  deletedAt                DateTime?           @map("deleted_at")
+
+  subscriptions            Subscription[]
+  memberships              Membership[]
+  properties               Property[]
+  accounts                 Account[]
+  supportAccessGrants      SupportAccessGrant[]
+
+  @@map("organizations")
+}
+
+model Subscription {
+  id                   String       @id @default(uuid()) @db.Uuid
+  organizationId       String       @map("organization_id") @db.Uuid
+  planId               String       @map("plan_id") @db.Uuid
+  stripeSubscriptionId String?      @unique @map("stripe_subscription_id")
+  status               String
+  billingCycle         BillingCycle @map("billing_cycle")
+  currentPeriodStart   DateTime     @map("current_period_start")
+  currentPeriodEnd     DateTime     @map("current_period_end")
+  cancelAtPeriodEnd    Boolean      @default(false) @map("cancel_at_period_end")
+
+  organization         Organization @relation(fields: [organizationId], references: [id])
+  plan                 Plan         @relation(fields: [planId], references: [id])
+
+  @@index([organizationId])
+  @@map("subscriptions")
+}
+
+// ==========================================
+// B. IDENTITY, MEMBERSHIPS & SUPPORT GRANTS
+// ==========================================
+
+model User {
+  id                 String       @id @default(uuid()) @db.Uuid
+  email              String       @unique
+  passwordHash       String       @map("password_hash")
+  fullName           String       @map("full_name")
+  phone              String?
+  mfaEnabled         Boolean      @default(false) @map("mfa_enabled")
+  mfaSecretEncrypted String?      @map("mfa_secret_encrypted")
+  isSuperAdmin       Boolean      @default(false) @map("is_super_admin")
+  emailVerifiedAt    DateTime?    @map("email_verified_at")
+  createdAt          DateTime     @default(now()) @map("created_at")
+
+  memberships        Membership[]
+
+  @@map("users")
+}
+
+model Role {
+  id              String       @id @default(uuid()) @db.Uuid
+  organizationId  String?      @map("organization_id") @db.Uuid
+  code            RoleCode
+  name            String
+  permissionsJson Json         @map("permissions_json")
+  memberships     Membership[]
+
+  @@index([organizationId])
+  @@map("roles")
+}
+
+model Membership {
+  id                  String           @id @default(uuid()) @db.Uuid
+  userId              String           @map("user_id") @db.Uuid
+  organizationId      String           @map("organization_id") @db.Uuid
+  roleId              String           @map("role_id") @db.Uuid
+  status              MembershipStatus @default(INVITED)
+  allProperties       Boolean          @default(false) @map("all_properties")
+  assignedPropertyIds String[]         @default([]) @map("assigned_property_ids") @db.Uuid
+  joinedAt            DateTime?        @map("joined_at")
+
+  user                User             @relation(fields: [userId], references: [id])
+  organization        Organization     @relation(fields: [organizationId], references: [id])
+  role                Role             @relation(fields: [roleId], references: [id])
+
+  @@unique([userId, organizationId, roleId])
+  @@index([organizationId])
+  @@map("memberships")
+}
+
+model SupportAccessGrant {
+  id               String             @id @default(uuid()) @db.Uuid
+  organizationId   String             @map("organization_id") @db.Uuid
+  superAdminUserId String             @map("super_admin_user_id") @db.Uuid
+  approvedByUserId String?            @map("approved_by_user_id") @db.Uuid
+  reason           String
+  status           SupportGrantStatus @default(PENDING)
+  expiresAt        DateTime           @map("expires_at")
+  revokedAt        DateTime?          @map("revoked_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+
+  organization     Organization       @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
+  @@map("support_access_grants")
+}
+
+// ==========================================
+// C. PROPERTY HIERARCHY & OWNERSHIP
+// ==========================================
+
+model Property {
+  id                    String          @id @default(uuid()) @db.Uuid
+  organizationId        String          @map("organization_id") @db.Uuid
+  code                  String
+  name                  String
+  propertyType          PropertyType    @map("property_type")
+  addressLine1          String          @map("address_line1")
+  addressLine2          String?         @map("address_line2")
+  city                  String
+  state                 String
+  zipCode               String          @map("zip_code")
+  lat                   Decimal?        @db.Decimal(9, 6)
+  lng                   Decimal?        @db.Decimal(9, 6)
+  description           String?
+  imagesJson            Json            @default("[]") @map("images_json")
+  managerMembershipId   String?         @map("manager_membership_id") @db.Uuid
+  status                String          @default("ACTIVE")
+  createdAt             DateTime        @default(now()) @map("created_at")
+  deletedAt             DateTime?       @map("deleted_at")
+
+  organization          Organization    @relation(fields: [organizationId], references: [id])
+  buildings             Building[]
+  units                 Unit[]
+  propertyOwners        PropertyOwner[]
+
+  @@index([organizationId])
+  @@map("properties")
+}
+
+model Building {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  propertyId     String   @map("property_id") @db.Uuid
+  name           String
+  floors         Int?
+  yearBuilt      Int?     @map("year_built")
+
+  property       Property @relation(fields: [propertyId], references: [id])
+  units          Unit[]
+
+  @@index([organizationId])
+  @@map("buildings")
+}
+
+model Unit {
+  id                   String     @id @default(uuid()) @db.Uuid
+  organizationId       String     @map("organization_id") @db.Uuid
+  propertyId           String     @map("property_id") @db.Uuid
+  buildingId           String?    @map("building_id") @db.Uuid
+  unitNumber           String     @map("unit_number")
+  bedrooms             Int
+  bathrooms            Decimal    @db.Decimal(3, 1)
+  sqft                 Int
+  marketRentCents      Int        @map("market_rent_cents")
+  securityDepositCents Int        @map("security_deposit_cents")
+  status               UnitStatus @default(VACANT_READY)
+  availableDate        DateTime?  @map("available_date")
+  amenitiesJson        Json       @default("[]") @map("amenities_json")
+  isListed             Boolean    @default(false) @map("is_listed")
+  createdAt            DateTime   @default(now()) @map("created_at")
+  deletedAt            DateTime?  @map("deleted_at")
+
+  property             Property   @relation(fields: [propertyId], references: [id])
+  building             Building?  @relation(fields: [buildingId], references: [id])
+  leases               Lease[]
+
+  @@index([organizationId])
+  @@index([organizationId, isListed])
+  @@map("units")
+}
+
+model Owner {
+  id                 String          @id @default(uuid()) @db.Uuid
+  organizationId     String          @map("organization_id") @db.Uuid
+  membershipId       String?         @map("membership_id") @db.Uuid
+  entityType         String          @map("entity_type")
+  legalName          String          @map("legal_name")
+  email              String
+  phone              String?
+  taxIdEncrypted     String?         @map("tax_id_encrypted")
+  w9DocumentId       String?         @map("w9_document_id") @db.Uuid
+  payoutMethodStatus String          @default("PENDING") @map("payout_method_status")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  deletedAt          DateTime?       @map("deleted_at")
+
+  propertyOwners     PropertyOwner[]
+
+  @@index([organizationId])
+  @@map("owners")
+}
+
+model PropertyOwner {
+  id                         String   @id @default(uuid()) @db.Uuid
+  organizationId             String   @map("organization_id") @db.Uuid
+  propertyId                 String   @map("property_id") @db.Uuid
+  ownerId                    String   @map("owner_id") @db.Uuid
+  ownershipPct               Decimal  @map("ownership_pct") @db.Decimal(5, 2)
+  managementFeePct           Decimal  @map("management_fee_pct") @db.Decimal(5, 2)
+  placementFeePct            Decimal  @map("placement_fee_pct") @db.Decimal(5, 2)
+  maintenanceApprovalLimitCents Int   @default(50000) @map("maintenance_approval_limit_cents")
+  managementAgreementDocId   String?  @map("management_agreement_doc_id") @db.Uuid
+
+  property                   Property @relation(fields: [propertyId], references: [id])
+  owner                      Owner    @relation(fields: [ownerId], references: [id])
+
+  @@unique([propertyId, ownerId])
+  @@index([organizationId])
+  @@map("property_owners")
+}
+
+// ==========================================
+// D. TENANTS, APPLICATIONS & LEASING
+// ==========================================
+
+model Tenant {
+  id                   String        @id @default(uuid()) @db.Uuid
+  organizationId       String        @map("organization_id") @db.Uuid
+  membershipId         String?       @map("membership_id") @db.Uuid
+  fullName             String        @map("full_name")
+  email                String
+  phone                String?
+  emergencyContactJson Json?         @map("emergency_contact_json")
+  identityVerified     Boolean       @default(false) @map("identity_verified")
+  createdAt            DateTime      @default(now()) @map("created_at")
+  deletedAt            DateTime?     @map("deleted_at")
+
+  leaseTenants         LeaseTenant[]
+
+  @@index([organizationId])
+  @@map("tenants")
+}
+
+model Application {
+  id                   String            @id @default(uuid()) @db.Uuid
+  organizationId       String            @map("organization_id") @db.Uuid
+  unitId               String            @map("unit_id") @db.Uuid
+  applicantUserId      String?           @map("applicant_user_id") @db.Uuid
+  status               ApplicationStatus @default(DRAFT)
+  incomeMonthlyCents   Int               @map("income_monthly_cents")
+  moveInDate           DateTime          @map("move_in_date")
+  fcraConsentSignedAt  DateTime?         @map("fcra_consent_signed_at")
+  fcraConsentIp        String?           @map("fcra_consent_ip")
+  decisionReasonCode   String?           @map("decision_reason_code")
+  decisionNotes        String?           @map("decision_notes")
+  decidedBy            String?           @map("decided_by") @db.Uuid
+  decidedAt            DateTime?         @map("decided_at")
+  createdAt            DateTime          @default(now()) @map("created_at")
+
+  screeningRecords     ScreeningRecord[]
+
+  @@index([organizationId])
+  @@map("applications")
+}
+
+model ScreeningRecord {
+  id                  String      @id @default(uuid()) @db.Uuid
+  organizationId      String      @map("organization_id") @db.Uuid
+  applicationId       String      @map("application_id") @db.Uuid
+  provider            String
+  externalReportId    String?     @map("external_report_id")
+  creditStatus        String?     @map("credit_status")
+  evictionStatus      String?     @map("eviction_status")
+  backgroundStatus    String?     @map("background_status")
+  adverseActionSentAt DateTime?   @map("adverse_action_sent_at")
+  adverseActionMethod String?     @map("adverse_action_method")
+  purgeAfterAt        DateTime?   @map("purge_after_at")
+
+  application         Application @relation(fields: [applicationId], references: [id])
+
+  @@index([organizationId])
+  @@map("screening_records")
+}
+
+model Lease {
+  id                   String        @id @default(uuid()) @db.Uuid
+  organizationId       String        @map("organization_id") @db.Uuid
+  unitId               String        @map("unit_id") @db.Uuid
+  status               LeaseStatus   @default(DRAFT)
+  startDate            DateTime      @map("start_date")
+  endDate              DateTime      @map("end_date")
+  monthlyRentCents     Int           @map("monthly_rent_cents")
+  securityDepositCents Int           @map("security_deposit_cents")
+  lateFeeRuleJson      Json          @default("{}") @map("late_fee_rule_json")
+  petPolicyJson        Json          @default("{}") @map("pet_policy_json")
+  autoRenew            Boolean       @default(false) @map("auto_renew")
+  previousLeaseId      String?       @map("previous_lease_id") @db.Uuid
+  createdAt            DateTime      @default(now()) @map("created_at")
+  deletedAt            DateTime?     @map("deleted_at")
+
+  unit                 Unit          @relation(fields: [unitId], references: [id])
+  leaseTenants         LeaseTenant[]
+
+  @@index([organizationId])
+  @@map("leases")
+}
+
+model LeaseTenant {
+  id           String  @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  leaseId      String  @map("lease_id") @db.Uuid
+  tenantId     String  @map("tenant_id") @db.Uuid
+  role         String  @default("PRIMARY")
+  rentSharePct Decimal @default(100.00) @map("rent_share_pct") @db.Decimal(5, 2)
+
+  lease        Lease   @relation(fields: [leaseId], references: [id])
+  tenant       Tenant  @relation(fields: [tenantId], references: [id])
+
+  @@unique([leaseId, tenantId])
+  @@index([organizationId])
+  @@map("lease_tenants")
+}
+
+// ==========================================
+// E. DOUBLE-ENTRY ACCOUNTING & PAYMENTS
+// ==========================================
+
+model Account {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  code           String
+  name           String
+  type           AccountType
+  isSystem       Boolean      @default(false) @map("is_system")
+  isTrustAccount Boolean      @default(false) @map("is_trust_account")
+
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  ledgerLines    LedgerLine[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@map("accounts")
+}
+
+model JournalEntry {
+  id               String            @id @default(uuid()) @db.Uuid
+  organizationId   String            @map("organization_id") @db.Uuid
+  entryNumber      String            @map("entry_number")
+  entryDate        DateTime          @map("entry_date")
+  accountingPeriod String            @map("accounting_period")
+  description      String
+  sourceType       JournalSourceType @map("source_type")
+  sourceId         String?           @map("source_id") @db.Uuid
+  status           JournalStatus     @default(DRAFT)
+  reversesEntryId  String?           @map("reverses_entry_id") @db.Uuid
+  postedBy         String?           @map("posted_by") @db.Uuid
+  postedAt         DateTime?         @map("posted_at")
+
+  lines            LedgerLine[]
+
+  @@unique([organizationId, entryNumber])
+  @@index([organizationId, accountingPeriod])
+  @@map("journal_entries")
+}
+
+model LedgerLine {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  journalEntryId String       @map("journal_entry_id") @db.Uuid
+  accountId      String       @map("account_id") @db.Uuid
+  propertyId     String?      @map("property_id") @db.Uuid
+  ownerId        String?      @map("owner_id") @db.Uuid
+  leaseId        String?      @map("lease_id") @db.Uuid
+  vendorId       String?      @map("vendor_id") @db.Uuid
+  debitCents     BigInt       @default(0) @map("debit_cents")
+  creditCents    BigInt       @default(0) @map("credit_cents")
+
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
+  account        Account      @relation(fields: [accountId], references: [id])
+
+  @@index([organizationId])
+  @@index([organizationId, propertyId])
+  @@map("ledger_lines")
+}
+
+model PaymentIntentRecord {
+  id                    String              @id @default(uuid()) @db.Uuid
+  organizationId        String              @map("organization_id") @db.Uuid
+  leaseId               String              @map("lease_id") @db.Uuid
+  payerTenantId         String              @map("payer_tenant_id") @db.Uuid
+  idempotencyKey        String              @map("idempotency_key")
+  stripePaymentIntentId String?             @unique @map("stripe_payment_intent_id")
+  amountCents           Int                 @map("amount_cents")
+  paymentMethodType     String              @map("payment_method_type")
+  status                PaymentIntentStatus @default(INITIATED)
+  failureCode           String?             @map("failure_code")
+  settledAt             DateTime?           @map("settled_at")
+  createdAt             DateTime            @default(now()) @map("created_at")
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId])
+  @@map("payment_intents")
+}
+
+model WebhookEvent {
+  id              String   @id @default(uuid()) @db.Uuid
+  provider        String
+  externalEventId String   @unique @map("external_event_id")
+  eventType       String   @map("event_type")
+  payloadJson     Json     @map("payload_json")
+  processedAt     DateTime @default(now()) @map("processed_at")
+
+  @@map("webhook_events")
+}
+
+// ==========================================
+// F. MAINTENANCE, VENDORS, INSPECTIONS, CRM & AUDIT
+// ==========================================
+
+model Vendor {
+  id                String    @id @default(uuid()) @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  membershipId      String?   @map("membership_id") @db.Uuid
+  companyName       String    @map("company_name")
+  contactName       String    @map("contact_name")
+  email             String
+  phone             String
+  serviceCategories String[]  @default([]) @map("service_categories")
+  serviceZips       String[]  @default([]) @map("service_zips")
+  coiExpiryDate     DateTime? @map("coi_expiry_date")
+  w9OnFile          Boolean   @default(false) @map("w9_on_file")
+  tinEinEncrypted   String?   @map("tin_ein_encrypted")
+  status            String    @default("ACTIVE")
+  deletedAt         DateTime? @map("deleted_at")
+
+  @@index([organizationId])
+  @@map("vendors")
+}
+
+model MaintenanceRequest {
+  id               String              @id @default(uuid()) @db.Uuid
+  organizationId   String              @map("organization_id") @db.Uuid
+  propertyId       String              @map("property_id") @db.Uuid
+  unitId           String              @map("unit_id") @db.Uuid
+  leaseId          String?             @map("lease_id") @db.Uuid
+  reportedByUserId String              @map("reported_by_user_id") @db.Uuid
+  category         String
+  priority         MaintenancePriority @default(MEDIUM)
+  title            String
+  description      String
+  entryPermission  Boolean             @default(true) @map("entry_permission")
+  status           MaintenanceStatus   @default(NEW)
+  createdAt        DateTime            @default(now()) @map("created_at")
+
+  workOrders       WorkOrder[]
+
+  @@index([organizationId])
+  @@map("maintenance_requests")
+}
+
+model WorkOrder {
+  id                         String             @id @default(uuid()) @db.Uuid
+  organizationId             String             @map("organization_id") @db.Uuid
+  maintenanceRequestId       String             @map("maintenance_request_id") @db.Uuid
+  vendorId                   String?            @map("vendor_id") @db.Uuid
+  assignedStaffMembershipId  String?            @map("assigned_staff_membership_id") @db.Uuid
+  status                     WorkOrderStatus    @default(OPEN)
+  estimateAmountCents        Int?               @map("estimate_amount_cents")
+  ownerApprovedAt            DateTime?          @map("owner_approved_at")
+  scheduledAt                DateTime?          @map("scheduled_at")
+  completedAt                DateTime?          @map("completed_at")
+
+  maintenanceRequest         MaintenanceRequest @relation(fields: [maintenanceRequestId], references: [id])
+
+  @@index([organizationId])
+  @@map("work_orders")
+}
+
+model Inspection {
+  id               String         @id @default(uuid()) @db.Uuid
+  organizationId   String         @map("organization_id") @db.Uuid
+  propertyId       String         @map("property_id") @db.Uuid
+  unitId           String         @map("unit_id") @db.Uuid
+  leaseId          String?        @map("lease_id") @db.Uuid
+  type             InspectionType
+  status           String         @default("SCHEDULED")
+  scheduledAt      DateTime       @map("scheduled_at")
+  completedAt      DateTime?      @map("completed_at")
+  reportDocumentId String?        @map("report_document_id") @db.Uuid
+
+  @@index([organizationId])
+  @@map("inspections")
+}
+
+model CrmLead {
+  id                      String   @id @default(uuid()) @db.Uuid
+  organizationId          String   @map("organization_id") @db.Uuid
+  source                  String
+  ownerName               String   @map("owner_name")
+  email                   String
+  phone                   String
+  propertyAddress         String   @map("property_address")
+  estimatedRentMinCents   Int?     @map("estimated_rent_min_cents")
+  estimatedRentMaxCents   Int?     @map("estimated_rent_max_cents")
+  stage                   String   @default("NEW")
+  metadataJson            Json     @default("{}") @map("metadata_json")
+  createdAt               DateTime @default(now()) @map("created_at")
+
+  @@index([organizationId])
+  @@map("crm_leads")
+}
+
+model Document {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  entityType     String    @map("entity_type")
+  entityId       String    @map("entity_id") @db.Uuid
+  s3Key          String    @map("s3_key")
+  filename       String
+  mimeType       String    @map("mime_type")
+  sizeBytes      Int       @map("size_bytes")
+  sha256         String
+  version        Int       @default(1)
+  uploadedBy     String    @map("uploaded_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  @@index([organizationId, entityType, entityId])
+  @@map("documents")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid
+  actorUserId    String   @map("actor_user_id") @db.Uuid
+  supportGrantId String?  @map("support_grant_id") @db.Uuid
+  action         String
+  entityType     String   @map("entity_type")
+  entityId       String?  @map("entity_id") @db.Uuid
+  beforeJson     Json?    @map("before_json")
+  afterJson      Json?    @map("after_json")
+  ipAddress      String?  @map("ip_address")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([organizationId, createdAt])
+  @@map("audit_logs")
+}
